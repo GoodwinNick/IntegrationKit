@@ -1,5 +1,5 @@
 # Мінімальна апка, яка існує рівно для одного: дати xcb що збирати.
-# Сам пакет окремо не збирається: swift build цілиться в macOS, а прямий xcodebuild закритий хуком.
+# Це iOS-збірка пакета (прямий xcodebuild закритий хуком). macOS-збірка — swift build у корені.
 name: BuildHost
 options:
   bundleIdPrefix: dev.local
