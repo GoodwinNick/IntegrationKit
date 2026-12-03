@@ -12,7 +12,12 @@
 
 import AppTrackingTransparency
 import Foundation
-import UIKit
+
+#if canImport(UIKit)
+	import UIKit
+#else
+	import AppKit
+#endif
 
 /// Everything the app is given, in one value: the four protocols, the `AppDelegate` forwards and
 /// the package's own diagnostics. Build it once with ``configure(deviceId:amplitudeKey:adaptyKey:placements:sessionsCounter:productIds:isDebug:isTestsRunning:levels:firstOpenEvent:appsFlyerDevKey:appsFlyerAppId:sourceTimeout:attTimeout:adaptyAttributionEnabled:remoteConfigDefaults:remoteConfigTimeout:)``
@@ -39,6 +44,14 @@ public struct IntegrationKit {
 	/// level up, for the whole graph.
 	private static var built: IntegrationKit?
 
+	/// The dictionary `application(_:didFinishLaunchingWithOptions:)` is handed on iOS. macOS has no
+	/// such dictionary and no AppsFlyer to give it to — leave `launchOptions` out there.
+	#if canImport(UIKit)
+		public typealias LaunchOptions = [UIApplication.LaunchOptionsKey: Any]
+	#else
+		public typealias LaunchOptions = [AnyHashable: Any]
+	#endif
+
 	/// The premium layer: `isPremium`, purchases, restore, prices and paywall state.
 	public let premium: PremiumServicing
 	/// The analytics layer: events and user properties.
@@ -51,7 +64,9 @@ public struct IntegrationKit {
 	// Kept only to stay alive and to back the forwards below — never handed out. AppsFlyer is
 	// optional because an app without a dev key simply has no attribution.
 	private let adapty: AdaptyServicing
-	private let appsFlyer: AppsFlyerServicing?
+	#if canImport(UIKit)
+		private var appsFlyer: AppsFlyerServicing? = nil
+	#endif
 	/// The `didBecomeActive` token — paywall retry, plus the premium barrier while the question is
 	/// still open. Holding it is not what keeps the observation alive — `NotificationCenter` retains
 	/// the block-based observer itself, whether or not anyone keeps the token, and the block retains
@@ -150,7 +165,7 @@ public struct IntegrationKit {
 		adaptyAttributionEnabled: Bool = false,
 		remoteConfigDefaults: [String: NSObject] = [:],
 		remoteConfigTimeout: TimeInterval = 5,
-		launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+		launchOptions: LaunchOptions? = nil
 	) -> IntegrationKit {
 		// No key is ever printed — they are credentials, and every branch below reads only whether one
 		// is there. The tag is left off on purpose: these lines belong to the graph, not to a service,
@@ -260,32 +275,42 @@ public struct IntegrationKit {
 			// `nil` — the id is not ready yet — is retried on every foreground return below.
 			firebase.syncAppInstanceId { service.setFirebaseAppInstanceId($0) }
 		}
-		var appsFlyer: AppsFlyerService?
-		if !appsFlyerDevKey.isEmpty {
-			let service = AppsFlyerService(analytics: analytics, adapty: adapty)
-			service.configure(
-				devKey: appsFlyerDevKey,
-				appId: appsFlyerAppId,
-				deviceId: deviceId,
-				attTimeout: attTimeout,
-				isDebug: isDebug,
-				isTestsRunning: isTestsRunning,
-				resetsInstallInSandbox: appsFlyerResetsInstallInSandbox,
-				launchOptions: launchOptions
-			)
-			appsFlyer = service
-			debugLog("appsFlyer: layer built")
-		} else {
-			debugLog(level: .error, "appsFlyer: no dev key — the layer is not built at all, and the AppDelegate forwards will be no-ops")
-			// AF-01 row 1. The service records this itself, but only a service that was built — and
-			// an empty dev key is exactly the case where none is. Written here so the forgotten key
-			// has a reason in the one list the guide tells an integrator to read, with the same text
-			// the service would have used, so the two can never read as different causes.
-			ConfigurationIssues.shared.record(
-				"AppsFlyer got an empty dev key — attribution and deep links are off for this run",
-				tag: "AppsFlyer"
-			)
-		}
+		#if canImport(UIKit)
+			var appsFlyer: AppsFlyerService?
+			if !appsFlyerDevKey.isEmpty {
+				let service = AppsFlyerService(analytics: analytics, adapty: adapty)
+				service.configure(
+					devKey: appsFlyerDevKey,
+					appId: appsFlyerAppId,
+					deviceId: deviceId,
+					attTimeout: attTimeout,
+					isDebug: isDebug,
+					isTestsRunning: isTestsRunning,
+					resetsInstallInSandbox: appsFlyerResetsInstallInSandbox,
+					launchOptions: launchOptions
+				)
+				appsFlyer = service
+				debugLog("appsFlyer: layer built")
+			} else {
+				debugLog(level: .error, "appsFlyer: no dev key — the layer is not built at all, and the AppDelegate forwards will be no-ops")
+				// AF-01 row 1. The service records this itself, but only a service that was built — and
+				// an empty dev key is exactly the case where none is. Written here so the forgotten key
+				// has a reason in the one list the guide tells an integrator to read, with the same text
+				// the service would have used, so the two can never read as different causes.
+				ConfigurationIssues.shared.record(
+					"AppsFlyer got an empty dev key — attribution and deep links are off for this run",
+					tag: "AppsFlyer"
+				)
+			}
+		#else
+			if !appsFlyerDevKey.isEmpty {
+				debugLog(level: .error, "appsFlyer: a dev key was passed, but AppsFlyer is iOS-only — there is no attribution on this platform")
+				ConfigurationIssues.shared.record(
+					"AppsFlyer is not available on this platform — the dev key is ignored, there is no attribution",
+					tag: "AppsFlyer"
+				)
+			}
+		#endif
 
 		// TM-04/TM-05: a test run does not touch StoreKit at all — no payment queue, no receipt
 		// validation, no system dialog that could stop a run dead (TM-04 row 5).
@@ -337,8 +362,13 @@ public struct IntegrationKit {
 		// still missing is asked for again — and PM-02 row 7, if no source answered about premium
 		// either, the whole barrier runs again. The premium half is conditional: once Adapty has
 		// answered for real, the profile push keeps the verdict fresh and re-asking buys nothing.
+		#if canImport(UIKit)
+			let didBecomeActive = UIApplication.didBecomeActiveNotification
+		#else
+			let didBecomeActive = NSApplication.didBecomeActiveNotification
+		#endif
 		let foregroundObserver = NotificationCenter.default.addObserver(
-			forName: UIApplication.didBecomeActiveNotification,
+			forName: didBecomeActive,
 			object: nil,
 			queue: .main
 		) { [weak premium] _ in
@@ -354,82 +384,86 @@ public struct IntegrationKit {
 		}
 		debugLog("foreground observer installed")
 
-		let kit = IntegrationKit(
+		var kit = IntegrationKit(
 			premium: premium,
 			analytics: analytics,
 			crashes: CrashReporter(),
 			remoteConfig: remoteConfig,
 			adapty: adapty,
-			appsFlyer: appsFlyer,
 			foregroundObserver: foregroundObserver
 		)
+		#if canImport(UIKit)
+			kit.appsFlyer = appsFlyer
+		#endif
 		built = kit
 		debugLog("configure done — the kit is ready, \(ConfigurationIssues.shared.all.count) configuration issue(s) so far")
 		return kit
 	}
 
-	/// Makes the next launch look like a first install to AppsFlyer — debug builds only.
-	///
-	/// Call it before ``configure(deviceId:amplitudeKey:adaptyKey:placements:sessionsCounter:productIds:isDebug:isTestsRunning:levels:firstOpenEvent:appsFlyerDevKey:appsFlyerAppId:sourceTimeout:attTimeout:adaptyAttributionEnabled:remoteConfigDefaults:remoteConfigTimeout:launchOptions:)``.
-	/// Afterwards is too late: the SDK reads the state this clears while it is being stood up.
-	///
-	/// What it is for: an install attributes once per device. The second one and every one after it
-	/// come back `af_status: Organic` with no deferred deep link, because AppsFlyer keeps its reinstall
-	/// counter in the Keychain — which survives deleting the app, and dies only with the device. That
-	/// is why attribution appears to work exactly once per simulator erase.
-	///
-	/// Gate it in the app: `#if DEBUG`, and behind a launch argument if you want it per run. The
-	/// package will not read `ProcessInfo` for this — outside a test run it does not touch process
-	/// arguments at all, and that invariant buys more than the convenience would. Every call is filed
-	/// in ``configurationIssues``, so one that ships is visible rather than silent.
-	public static func resetAppsFlyerInstallState() {
-		AppsFlyerService.resetInstallState()
-	}
-
-	// MARK: - AppDelegate forwards.
-	// The app physically needs these — a deep link arrives at the app, not at the package — but
-	// they travel through the kit so `AppsFlyerServicing` stays internal.
-
-	/// Forwards `application(_:continue:restorationHandler:)`.
-	///
-	/// AF-05 row 3: answering is a duty of its own and does not depend on the layer being up.
-	/// `restorationHandler` belongs to UIKit — an app that never calls it leaves the system waiting
-	/// and the user looking at the launch screen for the whole universal-link open. An app without a
-	/// dev key has no service to forward to, so the answer is given here, once, and empty. The gate
-	/// inside `AppsFlyerService` stays where it is: it covers the other path, a service that exists
-	/// but was configured with an empty key.
-	public func handleContinue(_ userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) {
-		debugLog("handleContinue: \(userActivity.activityType)")
-		guard let appsFlyer else {
-			debugLog("handleContinue: no AppsFlyer layer was ever built — answering the system with nothing, once")
-			restorationHandler(nil)
-			return
+	#if canImport(UIKit)
+		/// Makes the next launch look like a first install to AppsFlyer — debug builds only.
+		///
+		/// Call it before ``configure(deviceId:amplitudeKey:adaptyKey:placements:sessionsCounter:productIds:isDebug:isTestsRunning:levels:firstOpenEvent:appsFlyerDevKey:appsFlyerAppId:sourceTimeout:attTimeout:adaptyAttributionEnabled:remoteConfigDefaults:remoteConfigTimeout:launchOptions:)``.
+		/// Afterwards is too late: the SDK reads the state this clears while it is being stood up.
+		///
+		/// What it is for: an install attributes once per device. The second one and every one after it
+		/// come back `af_status: Organic` with no deferred deep link, because AppsFlyer keeps its reinstall
+		/// counter in the Keychain — which survives deleting the app, and dies only with the device. That
+		/// is why attribution appears to work exactly once per simulator erase.
+		///
+		/// Gate it in the app: `#if DEBUG`, and behind a launch argument if you want it per run. The
+		/// package will not read `ProcessInfo` for this — outside a test run it does not touch process
+		/// arguments at all, and that invariant buys more than the convenience would. Every call is filed
+		/// in ``configurationIssues``, so one that ships is visible rather than silent.
+		public static func resetAppsFlyerInstallState() {
+			AppsFlyerService.resetInstallState()
 		}
-		appsFlyer.handleContinue(userActivity, restorationHandler: restorationHandler)
-	}
 
-	/// Forwards `application(_:open:options:)`.
-	public func handleOpen(_ url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) {
-		debugLog("handleOpen: \(url.absoluteString)\(appsFlyer == nil ? " — no AppsFlyer layer, nothing to forward to" : "")")
-		appsFlyer?.handleOpen(url, options: options)
-	}
+		// MARK: - AppDelegate forwards.
+		// The app physically needs these — a deep link arrives at the app, not at the package — but
+		// they travel through the kit so `AppsFlyerServicing` stays internal.
 
-	/// Forwards the pre-iOS 9 `application(_:open:sourceApplication:annotation:)`.
-	///
-	/// The system still calls that one, and the SDK keeps a separate entry point for it, so an app
-	/// that implements only the `options:` variant drops those opens without a trace. Implement both
-	/// in AppDelegate and hand both to the kit:
-	///
-	/// ```swift
-	/// func application(_ application: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool {
-	///     kit.handleOpen(url, sourceApplication: sourceApplication, annotation: annotation)
-	///     return true
-	/// }
-	/// ```
-	public func handleOpen(_ url: URL, sourceApplication: String?, annotation: Any?) {
-		debugLog("handleOpen (legacy): \(url.absoluteString), sourceApplication \(sourceApplication ?? "none")\(appsFlyer == nil ? " — no AppsFlyer layer, nothing to forward to" : "")")
-		appsFlyer?.handleOpen(url, sourceApplication: sourceApplication, annotation: annotation)
-	}
+		/// Forwards `application(_:continue:restorationHandler:)`.
+		///
+		/// AF-05 row 3: answering is a duty of its own and does not depend on the layer being up.
+		/// `restorationHandler` belongs to UIKit — an app that never calls it leaves the system waiting
+		/// and the user looking at the launch screen for the whole universal-link open. An app without a
+		/// dev key has no service to forward to, so the answer is given here, once, and empty. The gate
+		/// inside `AppsFlyerService` stays where it is: it covers the other path, a service that exists
+		/// but was configured with an empty key.
+		public func handleContinue(_ userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) {
+			debugLog("handleContinue: \(userActivity.activityType)")
+			guard let appsFlyer else {
+				debugLog("handleContinue: no AppsFlyer layer was ever built — answering the system with nothing, once")
+				restorationHandler(nil)
+				return
+			}
+			appsFlyer.handleContinue(userActivity, restorationHandler: restorationHandler)
+		}
+
+		/// Forwards `application(_:open:options:)`.
+		public func handleOpen(_ url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) {
+			debugLog("handleOpen: \(url.absoluteString)\(appsFlyer == nil ? " — no AppsFlyer layer, nothing to forward to" : "")")
+			appsFlyer?.handleOpen(url, options: options)
+		}
+
+		/// Forwards the pre-iOS 9 `application(_:open:sourceApplication:annotation:)`.
+		///
+		/// The system still calls that one, and the SDK keeps a separate entry point for it, so an app
+		/// that implements only the `options:` variant drops those opens without a trace. Implement both
+		/// in AppDelegate and hand both to the kit:
+		///
+		/// ```swift
+		/// func application(_ application: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool {
+		///     kit.handleOpen(url, sourceApplication: sourceApplication, annotation: annotation)
+		///     return true
+		/// }
+		/// ```
+		public func handleOpen(_ url: URL, sourceApplication: String?, annotation: Any?) {
+			debugLog("handleOpen (legacy): \(url.absoluteString), sourceApplication \(sourceApplication ?? "none")\(appsFlyer == nil ? " — no AppsFlyer layer, nothing to forward to" : "")")
+			appsFlyer?.handleOpen(url, sourceApplication: sourceApplication, annotation: annotation)
+		}
+	#endif
 
 	/// The ATT answer reaches all three SDKs that cannot read it themselves. Adapty's half would be
 	/// unreachable otherwise, now that the app cannot hold an `AdaptyServicing`.
@@ -442,7 +476,9 @@ public struct IntegrationKit {
 		debugLog("ATT answer \(status.rawValue) forwarded to Amplitude, Adapty and AppsFlyer")
 		analytics.updateTrackingAuthorization(status)
 		adapty.updateAppTrackingTransparencyStatus(status)
-		appsFlyer?.updateTrackingAuthorization(status)
+		#if canImport(UIKit)
+			appsFlyer?.updateTrackingAuthorization(status)
+		#endif
 	}
 
 	/// One fact about this user, written to both dashboards at once — the Adapty profile and the
@@ -534,7 +570,11 @@ public struct IntegrationKit {
 	/// to drop. Not a `configurationIssues` entry: nothing here is misconfigured, so a list meant
 	/// for causes no retry will fix would fill up with weather.
 	public var droppedDeepLinks: Int {
-		appsFlyer?.droppedDeepLinks ?? 0
+		#if canImport(UIKit)
+			appsFlyer?.droppedDeepLinks ?? 0
+		#else
+			0
+		#endif
 	}
 
 	/// Everything the package could not make work and no retry will fix — an empty key, a device id

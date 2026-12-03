@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
 	name: "IntegrationKit",
 	platforms: [
-		.iOS("15.6")
+		.iOS("15.6"),
+		.macOS("14.0")
 	],
 	products: [
 		.library(
@@ -40,6 +41,7 @@ let package = Package(
 		.package(url: "https://github.com/adaptyteam/AdaptySDK-iOS", .upToNextMinor(from: "4.1.3")),
 		// AppsFlyer is a binary xcframework — pinned the same way as Adapty, a fresher minor
 		// broke the previous package once already.
+		// AppsFlyer is iOS-only: a macOS build does not link it, and the sources that use it compile out.
 		.package(url: "https://github.com/AppsFlyerSDK/AppsFlyerFramework", .upToNextMinor(from: "7.0.2"))
 	],
 	targets: [
@@ -52,7 +54,7 @@ let package = Package(
 				.product(name: "FirebaseRemoteConfig", package: "firebase-ios-sdk"),
 				.product(name: "AmplitudeSwift", package: "Amplitude-Swift"),
 				.product(name: "Adapty", package: "AdaptySDK-iOS"),
-				.product(name: "AppsFlyerLib", package: "AppsFlyerFramework")
+				.product(name: "AppsFlyerLib", package: "AppsFlyerFramework", condition: .when(platforms: [.iOS, .macCatalyst]))
 			]
 		)
 	]

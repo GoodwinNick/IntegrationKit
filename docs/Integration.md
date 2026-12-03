@@ -15,6 +15,7 @@ compiler proves the public API is enough on its own.
 ## Contents
 
 - [Setup from scratch](#setup-from-scratch)
+- [macOS](#macos)
 - [User id](#user-id)
 - [`IntegrationKit.configure`](#integrationkitconfigure)
 - [Remote config](#remote-config)
@@ -30,6 +31,26 @@ compiler proves the public API is enough on its own.
 - [DEBUG logs](#debug-logs)
 - [Troubleshooting](#troubleshooting)
 - [Readiness checklist](#readiness-checklist)
+
+## macOS
+
+The package builds for macOS 14+. The four protocols are the same as on iOS;
+what differs is what AppsFlyer and UIKit would have provided.
+
+| | macOS |
+|---|---|
+| Attribution (AppsFlyer) | **None** — the SDK is iOS-only and is not linked. A non-empty `appsFlyerDevKey` is ignored and filed in `configurationIssues`; leave it out. |
+| `handleContinue`, `handleOpen`, `resetAppsFlyerInstallState()` | Not declared. |
+| `droppedDeepLinks` | Always `0`. |
+| `configure(launchOptions:)` | Leave it out — there is no such dictionary on macOS. |
+| Paywall UI | Draw your own screen over `kit.premium`; AdaptyUI draws nothing on macOS. |
+| Foreground retry | Driven by `NSApplication.didBecomeActiveNotification`. |
+
+A sandboxed app needs the **Outgoing Connections (Client)** entitlement
+(`com.apple.security.network.client`). `persistentUserId(existing:)` and
+`sharedUserId()` use synchronized Keychain items, which on macOS live in the
+data-protection Keychain: the app needs **Keychain Sharing**, signed with a
+provisioning profile.
 
 ## Setup from scratch
 

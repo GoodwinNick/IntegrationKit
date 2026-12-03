@@ -15,7 +15,7 @@ This file is the short version.
 
 ## Requirements
 
-- iOS 15.6+
+- iOS 15.6+ or macOS 14+ (see [macOS](docs/Integration.md#macos) for what differs)
 - **Xcode 26.0+** — not this package's own floor, but a hard one all the same.
   Adapty 4.1.3's manifest declares `swift-tools-version: 6.2` and uses package
   traits, so SwiftPM older than 6.1 cannot parse it and resolution fails before
