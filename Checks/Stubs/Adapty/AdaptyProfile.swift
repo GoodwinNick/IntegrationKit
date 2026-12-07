@@ -101,18 +101,21 @@ public struct AdaptyProfile: Decodable {
 	}
 
 	public let profileId: String
+	public let customerUserId: String?
 	public let accessLevels: [String: AccessLevel]
 	/// The keys are product ids from the store, as upstream documents it.
 	public let subscriptions: [String: Subscription]
 
 	enum CodingKeys: String, CodingKey {
 		case profileId = "profile_id"
+		case customerUserId = "customer_user_id"
 		case accessLevels = "paid_access_levels"
 		case subscriptions
 	}
 
 	public init(profileId: String = "profile-stub", accessLevels: [String: AccessLevel], subscriptions: [String: Subscription] = [:]) {
 		self.profileId = profileId
+		customerUserId = nil
 		self.accessLevels = accessLevels
 		self.subscriptions = subscriptions
 	}
@@ -123,6 +126,7 @@ public struct AdaptyProfile: Decodable {
 	public init(from decoder: Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		profileId = try container.decode(String.self, forKey: .profileId)
+		customerUserId = try container.decodeIfPresent(String.self, forKey: .customerUserId)
 		accessLevels = try container.decodeIfPresent([String: AccessLevel].self, forKey: .accessLevels) ?? [:]
 		subscriptions = try container.decodeIfPresent([String: Subscription].self, forKey: .subscriptions) ?? [:]
 	}

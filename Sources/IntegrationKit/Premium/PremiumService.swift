@@ -205,6 +205,19 @@ final class PremiumService: PremiumServicing {
 		refresh()
 	}
 
+	/// The profile now belongs to another user id: the question is open again until Adapty answers
+	/// about this one. Returns with the verdict and the levels already stored.
+	func refreshForNewUser() async {
+		reopenQuestion()
+		await resolveBoth()
+	}
+
+	private func reopenQuestion() {
+		lock.lock()
+		isQuestionOpen = adapty != nil
+		lock.unlock()
+	}
+
 	/// PM-08 row 5: the payment queue handed over a purchase. The same barrier as `refresh()`,
 	/// marked as a local purchase — Apple's receipt can still be a version behind a transaction
 	/// finished seconds ago, and a cached verified `inactive` must not swallow it either.

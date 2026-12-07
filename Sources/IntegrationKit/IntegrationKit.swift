@@ -64,6 +64,7 @@ public struct IntegrationKit {
 	// Kept only to stay alive and to back the forwards below — never handed out. AppsFlyer is
 	// optional because an app without a dev key simply has no attribution.
 	private let adapty: AdaptyServicing
+	private let userSwitcher: UserSwitcher
 	#if canImport(UIKit)
 		private var appsFlyer: AppsFlyerServicing? = nil
 	#endif
@@ -390,6 +391,15 @@ public struct IntegrationKit {
 			crashes: CrashReporter(),
 			remoteConfig: remoteConfig,
 			adapty: adapty,
+			userSwitcher: UserSwitcher(
+				currentId: deviceId,
+				adapty: adapty,
+				analytics: analytics,
+				premium: premium,
+				// A test run must not rewrite an item that syncs to every device of the user.
+				keychain: testMode == nil ? SecurityKeychainStore() : nil,
+				appAccount: Bundle.main.bundleIdentifier ?? ""
+			),
 			foregroundObserver: foregroundObserver
 		)
 		#if canImport(UIKit)
@@ -498,6 +508,26 @@ public struct IntegrationKit {
 		debugLog("setUserProperty \(key) = \(value) — to the Adapty profile and the Amplitude profile both")
 		adapty.setProfileValue(value: value, key: key)
 		analytics.setUserProperties([key: value])
+	}
+
+	// MARK: - User id.
+
+	/// Moves this install to another user id after `configure`, in order: writes the Adapty custom
+	/// attribute `duplicate_of` = `newId` on the current profile and waits for it, identifies Adapty as
+	/// `newId`, sets the Amplitude (and Firebase Analytics) user id, replaces this app's Keychain slot —
+	/// the one ``persistentUserId(existing:)`` reads, synced to every device of the user — and asks the
+	/// premium arbiter again under the new id.
+	///
+	/// `true` — the switch is complete, or `newId` already is the current id. `false` — `newId` is empty,
+	/// another switch is in flight, Adapty did not confirm a step (offline, or an id longer than the
+	/// 50 characters an attribute holds), or the Keychain write failed. Call it again later; it is safe
+	/// to repeat. When `true`, store `newId` wherever the app keeps its own copy of the id.
+	///
+	/// AppsFlyer keeps the id it was configured with until the next launch.
+	@MainActor
+	@discardableResult
+	public func switchUser(to newId: String) async -> Bool {
+		await userSwitcher.switchUser(to: newId)
 	}
 
 	// MARK: - Adapty forwards.

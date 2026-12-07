@@ -463,8 +463,9 @@ to `configure(deviceId:)` — the AppDelegate in step 7 does exactly that.
 
 Writing a stand-in on a failed read could bury the real id for good — it may
 still be on its way from another device — so the package never does. It also
-never updates or deletes these items: a change to a synchronized item goes to
-every device of the user.
+never updates or deletes these items on its own: a change to a synchronized item
+goes to every device of the user. The one exception is `switchUser(to:)` below,
+which the app calls.
 
 **An existing user's id changes.** The first of our apps to run this code with
 no shared id in the Keychain seeds it with its own id and keeps it. Every other
@@ -481,6 +482,32 @@ is never seeded from an app's own id. After `persistentUserId` it already equals
 this app's id; it exists for code that needs the shared id on its own. On a
 failed read it answers a fresh unsaved UUID, which is **not** the shared id and
 must not be stored as one.
+
+**Switching to another id after `configure`** (since 0.13.0):
+
+```swift
+@MainActor public func switchUser(to newId: String) async -> Bool
+```
+
+For paired apps (a Mac app and its phone app) that must end up as one user: one
+of them started with a different id in its Keychain — iCloud Keychain had not
+delivered the shared one yet, or is off — and learns the right id later through
+pairing. In order, it writes the Adapty custom attribute `duplicate_of` = `newId`
+on the current profile and waits for the answer, identifies Adapty as `newId`,
+sets the Amplitude (and Firebase Analytics) user id, **overwrites this app's
+Keychain slot** and asks the premium arbiter again, so levels are read from the
+new profile when it returns.
+
+The slot is synchronized: **the change goes to every device of the user**, and
+the app on those devices starts with `newId` from its next launch. The shared
+slot and other apps' slots are not touched.
+
+It answers `true` when done (or when `newId` already is the current id) and
+`false` for an empty id, a switch already in flight, a step Adapty did not
+confirm (offline, an id over 50 characters) or a failed Keychain write — nothing
+is lost, call it again later. On `true`, store `newId` over the app's own copy.
+AppsFlyer keeps the old id until the next launch. A test run changes no Keychain
+item.
 
 **App side — Keychain Sharing, shared group first.** The items are written with
 no access group named, and such an item lands in the app's *default* group:

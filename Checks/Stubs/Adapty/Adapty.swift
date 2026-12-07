@@ -251,6 +251,10 @@ public enum Adapty {
 		completion(result)
 	}
 
+	public static func identify(_ customerUserId: String, _ completion: ((AdaptyError?) -> Void)? = nil) {
+		completion?(nil)
+	}
+
 	public static func updateProfile(params: AdaptyProfileParameters, _ completion: ((AdaptyError?) -> Void)? = nil) {
 		let error = updateProfileError
 		let record = {

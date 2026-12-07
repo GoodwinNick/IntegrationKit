@@ -123,9 +123,18 @@ protocol AdaptyServicing: AnyObject {
 	/// So the 1…30/1…50 key and value limits do not apply to it, and it does not count against the
 	/// 30-attribute ceiling.
 	func setFirebaseAppInstanceId(_ id: String)
+
+	/// Moves the profile to `newId`, leaving `duplicate_of` = `newId` on the one left behind. `false`
+	/// means the layer could not confirm it, and the call is safe to repeat.
+	@MainActor
+	func switchUser(to newId: String) async -> Bool
 }
 
 extension AdaptyServicing {
+	/// A source with no profile of its own cannot switch one.
+	@MainActor
+	func switchUser(to newId: String) async -> Bool { false }
+
 	/// The device's own locale, which is what a caller that does not care about locales means.
 	func getRemoteValue<Type>(placement: String, key: String) -> RemoteValue<Type> {
 		getRemoteValue(placement: placement, key: key, locale: Locale.current.identifier)

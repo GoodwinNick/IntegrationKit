@@ -126,6 +126,13 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 	/// is the only one worth sending, and a second call before activation replaces the first instead
 	/// of scheduling a second write of the same fact.
 	private var pendingFirebaseAppInstanceId: String?
+	/// What a profile was last told about this install. `switchUser(to:)` repeats it all on the new
+	/// profile: nothing else sends these a second time in the same process.
+	private var lastATTStatus: ATTrackingManager.AuthorizationStatus?
+	private var lastAppsFlyerId: String?
+	private var lastFirebaseAppInstanceId: String?
+	/// The writes that name the user and the launch, built by `configure`.
+	private var writeIdentity: ((String) -> Void)?
 	/// How many product loads failed. A screen can say "try again later" instead of showing an
 	/// empty list with no reason anywhere (AD-02 row 2, AD-03 row 2 — the same event, two paths).
 	private(set) var failedProductLoads = 0
@@ -209,6 +216,14 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 			)
 		}
 		isActive = true
+		writeIdentity = { [weak self] userId in
+			guard let self else { return }
+			self.linkAmplitudeUserId(deviceId: userId, analytics: analytics)
+			let dateFormatter = DateFormatter()
+			dateFormatter.dateFormat = "dd-MM-yyyy"
+			self.setProfileValue(value: dateFormatter.string(from: .now), key: "lastUsedDay")
+			self.setProfileValue(value: sessionsCounter.description, key: "launchSession")
+		}
 		debugLog(tag: Self.tag, "configure: customerUserId \(customerUserId), placements \(placements)")
 		// Set before activate so the very first profile push is not missed. 4.1.3 holds the delegate
 		// STRONGLY (`AdaptyDelegate.swift:39`), which is why the service no longer keeps a static
@@ -240,11 +255,7 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 				)
 				return
 			}
-			self.linkAmplitudeUserId(deviceId: customerUserId, analytics: analytics)
-			let dateFormatter = DateFormatter()
-			dateFormatter.dateFormat = "dd-MM-yyyy"
-			self.setProfileValue(value: dateFormatter.string(from: .now), key: "lastUsedDay")
-			self.setProfileValue(value: sessionsCounter.description, key: "launchSession")
+			self.writeIdentity?(customerUserId)
 			// AD-06 row 6: the ATT answer is state, not install data. The app pushes it once, right
 			// after the system dialog; a user who changes it later in Settings would otherwise stay
 			// on the old status forever. Sending the current value on every launch costs one write.
@@ -346,6 +357,7 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 			recordInactive(operation: "updateAppTrackingTransparencyStatus")
 			return
 		}
+		lastATTStatus = status
 		let builder = AdaptyProfileParameters.Builder()
 			.with(appTrackingTransparencyStatus: status)
 		updateProfile(builder.build(), operation: "ATT status \(status.rawValue)")
@@ -454,6 +466,7 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 			)
 			return
 		}
+		lastAppsFlyerId = id
 		send("attribution id") { completion in
 			Adapty.setIntegrationIdentifier(.appsflyerId(id), completion: completion)
 		} onError: { [weak self] error in
@@ -479,6 +492,7 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 	/// `send` already logs the failure — a retry queue here would repeat a fact Firebase will hand
 	/// over again on its own next launch (AD-06).
 	private func sendFirebaseAppInstanceId(_ id: String) {
+		lastFirebaseAppInstanceId = id
 		send("Firebase app instance id") { completion in
 			Adapty.setIntegrationIdentifier(.firebaseAppInstanceId(id), completion: completion)
 		}
@@ -562,6 +576,62 @@ final class AdaptyService: AdaptyServicing, AdaptyPremiumProviding {
 		if let firebaseId {
 			sendFirebaseAppInstanceId(firebaseId)
 		}
+	}
+
+	// MARK: - Switching the user.
+
+	/// Marks the current profile with `duplicate_of`, then identifies as `newId`. Each step waits for
+	/// the SDK's answer, and the first failure stops with `false`: the profile is never left behind
+	/// unmarked. A layer that will never come up has no profile to move, which is a success.
+	@MainActor
+	func switchUser(to newId: String) async -> Bool {
+		guard !isPermanentlyInactive else { return true }
+		guard isActive else { return false }
+		// A retry after an identify that answered too late: marking again would point the new profile
+		// at itself.
+		if await profile()?.customerUserId != newId {
+			let params: AdaptyProfileParameters
+			do {
+				params = try AdaptyProfileParameters.Builder()
+					.with(customAttribute: newId, forKey: "duplicate_of")
+					.build()
+			} catch {
+				ConfigurationIssues.shared.record("Adapty refused 'duplicate_of', the user was not switched: \(error)", tag: Self.tag)
+				return false
+			}
+			guard await succeeded("duplicate_of", call: { Adapty.updateProfile(params: params, $0) }) else { return false }
+			guard await succeeded("identify", call: { Adapty.identify(newId, $0) }) else { return false }
+		}
+		writeIdentity?(newId)
+		if let lastATTStatus {
+			updateAppTrackingTransparencyStatus(lastATTStatus)
+		}
+		if let lastAppsFlyerId {
+			sendAppsFlyerId(lastAppsFlyerId)
+		}
+		if let lastFirebaseAppInstanceId {
+			sendFirebaseAppInstanceId(lastFirebaseAppInstanceId)
+		}
+		return true
+	}
+
+	/// `false` for an error and for no answer inside `deadlines.write`.
+	private func succeeded(
+		_ operation: String,
+		call: @escaping @Sendable (@escaping @Sendable (AdaptyError?) -> Void) -> Void
+	) async -> Bool {
+		let answer: Bool? = await withTimeout(deadlines.write) {
+			await withSingleResume { resume in
+				call { error in
+					if let error {
+						debugLog(tag: Self.tag, level: .error, "\(operation) failed: \(error)")
+					}
+					resume(error == nil)
+				}
+			}
+		}
+		debugLog(tag: Self.tag, "switchUser: \(operation) → \(answer.map { $0 ? "ok" : "failed" } ?? "no answer")")
+		return answer ?? false
 	}
 
 	// MARK: - AD-02: placements and products.

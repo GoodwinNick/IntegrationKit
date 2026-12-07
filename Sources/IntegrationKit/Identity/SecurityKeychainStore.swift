@@ -41,7 +41,14 @@ struct SecurityKeychainStore: KeychainStoring {
 		query[kSecValueData as String] = Data(value.utf8)
 		query[kSecReturnAttributes as String] = true
 		var result: CFTypeRef?
-		let status = SecItemAdd(query as CFDictionary, &result)
+		var status = SecItemAdd(query as CFDictionary, &result)
+		if status == errSecDuplicateItem {
+			// Only `switchUser(to:)` writes a slot that is already filled.
+			status = SecItemUpdate(
+				Self.query(account: account) as CFDictionary,
+				[kSecValueData as String: Data(value.utf8)] as CFDictionary
+			)
+		}
 		guard status == errSecSuccess else {
 			throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
 		}

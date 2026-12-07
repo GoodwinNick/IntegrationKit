@@ -184,6 +184,12 @@ final class FakeAdaptySource: AdaptyPremiumProviding, AdaptyServicing {
 		debugLog(tag: Self.tag, "Firebase app instance id \(id) — nothing to send")
 	}
 
+	@MainActor
+	func switchUser(to newId: String) async -> Bool {
+		debugLog(tag: Self.tag, "user switched to \(newId) — nothing to send")
+		return true
+	}
+
 	// MARK: - Deferred transitions
 
 	/// `-premiumAfter` and `-noPremiumAfter`, delivered as profile pushes. The revoke is scheduled
