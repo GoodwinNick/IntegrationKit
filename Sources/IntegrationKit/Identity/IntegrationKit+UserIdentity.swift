@@ -26,6 +26,13 @@ public extension IntegrationKit {
 		UserIdentity(store: SecurityKeychainStore(), appAccount: Bundle.main.bundleIdentifier ?? "").persistentUserId(existing: existing)
 	}
 
+	/// The id ``persistentUserId(existing:)`` would find in the Keychain, or `nil` when the user has none yet.
+	/// Creates and writes nothing: for an app that makes a user only later, after pairing or sign-in.
+	/// `nil` is also the answer to a failed read.
+	static func storedUserId() -> String? {
+		UserIdentity(store: SecurityKeychainStore(), appAccount: Bundle.main.bundleIdentifier ?? "").storedUserId()
+	}
+
 	/// The id shared by our apps in the same Keychain access group: read, or created once and saved.
 	/// ``persistentUserId(existing:)`` already makes it the app's id; this is for an app that needs
 	/// the shared id on its own. A Keychain read that fails answers with a fresh unsaved UUID, which

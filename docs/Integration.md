@@ -483,6 +483,12 @@ this app's id; it exists for code that needs the shared id on its own. On a
 failed read it answers a fresh unsaved UUID, which is **not** the shared id and
 must not be stored as one.
 
+**Asking without creating** (since 0.14.0): `IntegrationKit.storedUserId() -> String?`
+answers the id `persistentUserId` would find in the Keychain, or `nil` when there
+is none or the read fails. It writes nothing. Use it in an app that makes a user
+late — after pairing or sign-in: `nil` → wait with `configure`; once the user is
+known, `persistentUserId(existing:)` and `configure` as usual.
+
 **Switching to another id after `configure`** (since 0.13.0):
 
 ```swift

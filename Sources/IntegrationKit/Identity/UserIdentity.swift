@@ -45,6 +45,17 @@ struct UserIdentity {
 		}
 	}
 
+	/// The id `persistentUserId` would take from the Keychain, the app's slot first; `nil` when there is
+	/// none or the read fails. Writes nothing.
+	func storedUserId() -> String? {
+		do {
+			return try store.read(account: appAccount) ?? store.read(account: Self.sharedAccount)
+		} catch {
+			debugLog(tag: Self.tag, level: .error, "stored id: Keychain read failed, \(Self.describe(error))")
+			return nil
+		}
+	}
+
 	/// Read or create, never seeded: only `persistentUserId` knows when an app id may become shared.
 	func sharedUserId() -> String {
 		do {

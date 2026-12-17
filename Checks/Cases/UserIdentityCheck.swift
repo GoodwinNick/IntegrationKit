@@ -176,6 +176,19 @@ enum UserIdentityCheck {
 			check(next == "A" && store.items[app] == "A", "T11 UI-01 row 4: the next launch must save and keep the same id, got \(next), \(store.items)")
 		}
 
+		// storedUserId: the app slot, then the shared one, then nil; never a write.
+		do {
+			let store = FakeKeychain()
+			check(identity(store).storedUserId() == nil, "storedUserId: an empty Keychain must answer nil")
+			store.items = [shared: "S"]
+			check(identity(store).storedUserId() == "S", "storedUserId: the shared id must be found")
+			store.items[app] = "K"
+			check(identity(store).storedUserId() == "K", "storedUserId: the app slot must win")
+			store.readErrors = [app: locked]
+			check(identity(store).storedUserId() == nil, "storedUserId: a failed read must answer nil")
+			check(store.writes.isEmpty, "storedUserId: must write nothing, got \(store.writes)")
+		}
+
 		// T12 UI-02: read or create once, then stable; the app slot is never touched.
 		do {
 			let store = FakeKeychain()
