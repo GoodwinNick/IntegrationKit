@@ -13,6 +13,8 @@ final class AmplitudeAnalytics: AnalyticsTracking {
 	private static let firstOpenTrackedKey = "IntegrationKit.amplitude.firstOpenTracked"
 
 	private var amplitude: Amplitude?
+	/// What `configure` was to start, while statistics are off.
+	private var postponedStart: (() -> Void)?
 	/// AN-04 row 1. The SDK looks like it would dedupe this for us — `Timeline.add(plugin:)` skips a
 	/// plugin whose `name` is already registered — but `name` is only a default implementation on
 	/// the `Plugin` protocol extension (`Types.swift:133-137`), and `EnrichmentPlugin` conforms
@@ -20,6 +22,9 @@ final class AmplitudeAnalytics: AnalyticsTracking {
 	/// `name` on our subclass would never be the one `Timeline` reads. One flag on our side is what
 	/// actually works on this pin.
 	private var didAddIDFAPlugin = false
+
+	/// The last id given, for a start that waits for statistics to be turned on.
+	private var currentUserId: String?
 
 	/// The app's own `#if DEBUG`, the same value the composition root hands every other SDK. Taken
 	/// at build time rather than at `configure`, because it cannot change for the life of the
@@ -71,8 +76,18 @@ final class AmplitudeAnalytics: AnalyticsTracking {
 				"Amplitude got an empty API key — no events are sent for this run",
 				tag: Self.tag
 			)
+		} else if StatisticsSwitch.isEnabled {
+			let amplitude = Amplitude(configuration: Configuration(apiKey: apiKey))
+			amplitude.add(plugin: AmplitudeStatisticsPlugin())
+			self.amplitude = amplitude
 		} else {
-			amplitude = Amplitude(configuration: Configuration(apiKey: apiKey))
+			// Not built at all: an instance asks its server for settings and logs a session by itself. What the
+			// last launch has queued goes now, so that it cannot leave when the user turns statistics on.
+			debugLog(tag: Self.tag, "statistics are off — Amplitude is not started, its queue is erased")
+			Self.eraseQueue(of: Configuration(apiKey: apiKey))
+			postponedStart = { [weak self] in
+				self?.configure(apiKey: apiKey, deviceId: self?.currentUserId ?? deviceId, firstOpenEvent: firstOpenEvent)
+			}
 		}
 		// User id goes in before the first event, so even the first event carries it. AN-01 row 12: the
 		// start pair — id and `environment` — is written even when Amplitude is off, because Firebase
@@ -97,11 +112,42 @@ final class AmplitudeAnalytics: AnalyticsTracking {
 		trackFirstOpenOnce(event: firstOpenEvent)
 	}
 
+	/// Follows `StatisticsSwitch`. Off: nothing more is taken and what is queued is erased. On: a layer that
+	/// was configured while off starts now, a running one takes events again.
+	func statisticsDidChange() {
+		let isEnabled = StatisticsSwitch.isEnabled
+		firebase.statisticsDidChange()
+		if isEnabled, let start = postponedStart {
+			postponedStart = nil
+			return start()
+		}
+		if isEnabled, let currentUserId {
+			// Firebase has forgotten both with its data.
+			firebase.setUserId(currentUserId)
+			firebase.setUserProperties(["environment": environment])
+		}
+		guard let amplitude else { return }
+		amplitude.configuration.optOut = !isEnabled
+		// Both ways: an upload that failed after the switch went off may have put its events back.
+		Self.eraseQueue(of: amplitude.configuration)
+	}
+
+	/// Erases the events and the profile updates that wait to be sent. The SDK's own reset takes
+	/// everything it stores, and a new device id would make this install another user, so the rest is put back.
+	private static func eraseQueue(of configuration: Configuration) {
+		let events = configuration.storageProvider
+		let kept = StorageKey.allCases.filter { $0 != .EVENTS }.map { key -> (key: StorageKey, value: Any?) in (key, events.read(key: key)) }
+		events.reset()
+		configuration.identifyStorageProvider.reset()
+		for (key, value) in kept where value != nil { try? events.write(key: key, value: value) }
+	}
+
 	func setUserId(_ userId: String) {
 		// AN-03 row 6: the id itself, not the fact of the call. A split profile (row 3) is diagnosed
 		// by holding the id from the log next to the one the dashboard shows — a line without the
 		// value has nothing to hold up.
 		debugLog(tag: Self.tag, "UserId: \(userId)")
+		currentUserId = userId
 		amplitude?.setUserId(userId: userId)
 		firebase.setUserId(userId)
 	}

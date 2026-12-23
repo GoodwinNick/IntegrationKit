@@ -87,6 +87,14 @@ public final class Analytics {
 		collectionEnabledCalls.append(enabled)
 	}
 
+	public static private(set) var resetDataCount = 0
+
+	public static func resetAnalyticsData() {
+		lock.lock()
+		defer { lock.unlock() }
+		resetDataCount += 1
+	}
+
 	public static func appInstanceID() -> String? {
 		lock.lock()
 		defer { lock.unlock() }

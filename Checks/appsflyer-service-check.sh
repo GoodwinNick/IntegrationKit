@@ -39,6 +39,7 @@ swiftc -o "$work/check" -I "$work" -L "$work" -lAppsFlyerLib -lUIKit \
 	Checks/Cases/AppsFlyerServiceCheck.swift \
 	Sources/IntegrationKit/Support/LogLevel.swift \
 	Sources/IntegrationKit/Support/DebugLog.swift \
+	Sources/IntegrationKit/Support/StatisticsSwitch.swift \
 	Sources/IntegrationKit/Support/ConfigurationIssues.swift \
 	Sources/IntegrationKit/Amplitude/AnalyticsTracking.swift \
 	Sources/IntegrationKit/Adapty/PurchaseVerdict.swift \

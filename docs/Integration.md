@@ -769,6 +769,33 @@ All four Adapty forwards are no-ops when the layer is inert (`adaptyKey: ""` or
 held rather than sent, because an inert layer never activates and so never
 flushes what is waiting.
 
+## Statistics on and off
+
+Since 0.15.0, for an app with a "send statistics" setting:
+
+```swift
+public static func setStatisticsEnabled(_ isEnabled: Bool)
+```
+
+```swift
+// At launch, before FirebaseIntegration.configure(isDebug:)
+IntegrationKit.setStatisticsEnabled(settings.sendsStatistics)
+// And whenever the user changes the setting
+IntegrationKit.setStatisticsEnabled(isOn)
+```
+
+It stops Amplitude, Firebase Analytics and Crashlytics at once and erases what
+they still hold to send, the report of an earlier crash included. Adapty,
+StoreKit, AppsFlyer and Remote Config are not touched: purchases work the same.
+The method is static because the first call comes before there is a kit.
+
+The default is on, and an app that never calls it behaves as before. The package
+does not store the answer — say it on every launch. In a launch that begins with
+"off" Amplitude is not started at all; "on" starts it then, under the current
+user id. "Off" keeps the Amplitude device id but gives Firebase a new instance
+id. An upload already on its way when the user switches off cannot be called
+back.
+
 ## Remote config
 
 ```swift

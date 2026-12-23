@@ -9,6 +9,8 @@ import FirebaseCrashlytics
 /// Firebase Core and Crashlytics. A namespace rather than a service: this layer holds no state, so
 /// it stays outside the kit `IntegrationKit.configure(...)` builds and is brought up before it.
 public enum FirebaseIntegration {
+	/// The app's `isDebug`; nil until Firebase is brought up here.
+	private static var isDebug: Bool?
 
 	/// Brings Firebase up. Call once, before `IntegrationKit.configure(...)`.
 	///
@@ -37,6 +39,16 @@ public enum FirebaseIntegration {
 		guard FirebaseApp.app() == nil else { return }
 
 		FirebaseApp.configure()
-		Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(!isDebug)
+		self.isDebug = isDebug
+		applyStatistics()
+	}
+
+	/// Follows `StatisticsSwitch`. Off also deletes the reports of earlier runs that were not sent: Crashlytics
+	/// would keep them and send them once collection is on again.
+	static func applyStatistics() {
+		guard let isDebug, FirebaseApp.app() != nil else { return }
+		let crashlytics = Crashlytics.crashlytics()
+		crashlytics.setCrashlyticsCollectionEnabled(!isDebug && StatisticsSwitch.isEnabled)
+		if !StatisticsSwitch.isEnabled { crashlytics.deleteUnsentReports() }
 	}
 }

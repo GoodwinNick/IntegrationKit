@@ -22,6 +22,7 @@ import Adapty
 import AmplitudeSwift
 import FirebaseAnalytics
 import FirebaseCore
+import FirebaseCrashlytics
 import Foundation
 import UIKit
 
@@ -86,8 +87,11 @@ enum IntegrationKitCheck {
 
 	static func main() {
 		let testsRunning = CommandLine.arguments.contains("--tests-running")
+		let statisticsOff = CommandLine.arguments.contains("--statistics-off")
 		if testsRunning {
 			testRun()
+		} else if statisticsOff {
+			statisticsOffLaunch()
 		} else {
 			launch()
 		}
@@ -131,6 +135,68 @@ enum IntegrationKitCheck {
 		      "TM-07 r10: a test run must send Firebase no transaction — got \(Analytics.transactions)")
 		check(Analytics.appInstanceIDReads == 0,
 		      "FA-05: a test run must not read the Firebase instance id — it has nobody to give it to — got \(Analytics.appInstanceIDReads) read(s)")
+	}
+
+	// MARK: - A launch with statistics off, then on, then off again
+
+	/// The app says "off" before Firebase and the kit. The last launch has left events, a profile update and
+	/// ids behind.
+	static func statisticsOffLaunch() {
+		StubStorage.events.queued = ["old_event"]
+		StubStorage.identifies.queued = ["old_identify"]
+		StubStorage.events.values = ["device_id": "device", "user_id": "user"]
+		UserDefaults.standard.removeObject(forKey: "IntegrationKit.amplitude.firstOpenTracked")
+
+		IntegrationKit.setStatisticsEnabled(false)
+		FirebaseIntegration.configure(isDebug: false)
+		check(Crashlytics.collectionEnabled == false && Crashlytics.deleteUnsentCount == 1,
+		      "ST r1: off before Firebase must leave Crashlytics off and delete the reports of earlier runs — enabled \(String(describing: Crashlytics.collectionEnabled)), deleted \(Crashlytics.deleteUnsentCount)")
+
+		let kit = kitWithoutAppsFlyer()
+		kit.analytics.logEvent("off_event")
+		kit.analytics.setUserProperties(["k": "v"])
+		kit.crashes.recordNonFatal("tag", NSError(domain: "app", code: 1))
+		check(Amplitude.initCount == 0, "ST r2: Amplitude must not be built in a launch with statistics off — got \(Amplitude.initCount)")
+		check(StubStorage.events.queued.isEmpty && StubStorage.identifies.queued.isEmpty,
+		      "ST r3: what the last launch queued must be erased — got \(StubStorage.events.queued + StubStorage.identifies.queued)")
+		check(StubStorage.events.values["device_id"] as? String == "device" && StubStorage.events.values["user_id"] as? String == "user",
+		      "ST r3: the ids must survive the erasing — got \(StubStorage.events.values)")
+		check(Analytics.collectionEnabledCalls == [false] && Analytics.loggedEvents.isEmpty && Analytics.userIDs.isEmpty && Analytics.userProperties.isEmpty,
+		      "ST r4: Firebase Analytics must be off and get nothing — \(Analytics.collectionEnabledCalls), \(Analytics.loggedEvents.map(\.name))")
+		check(Crashlytics.recordCallCount == 0 && kit.crashes.droppedReports == 0,
+		      "ST r5: a non-fatal with statistics off is neither filed nor counted as lost")
+
+		// Adapty is alive: a write reaches it.
+		wait { !Adapty.updateProfileJournal.isEmpty }
+		let before = Adapty.updateProfileJournal.count
+		kit.setProfileValue(value: "v", key: "purchasePlace")
+		wait { Adapty.updateProfileJournal.count > before }
+		check(Adapty.updateProfileJournal.count == before + 1, "ST r6: Adapty must work with statistics off")
+
+		IntegrationKit.setStatisticsEnabled(true)
+		kit.analytics.logEvent("on_event")
+		kit.crashes.recordNonFatal("tag", NSError(domain: "app", code: 2))
+		check(Amplitude.initCount == 1 && Amplitude.trackedEvents.map(\.eventType) == ["on_event"] && Amplitude.lastUserId == deviceId,
+		      "ST r7: on must start Amplitude under the user and send only new events — \(Amplitude.initCount), \(Amplitude.trackedEvents.map(\.eventType)), \(String(describing: Amplitude.lastUserId))")
+		check(Analytics.collectionEnabledCalls.last == true && Analytics.loggedEvents.map(\.name) == ["on_event"] && Analytics.userIDs.last == deviceId,
+		      "ST r7: on must bring Firebase Analytics back — \(Analytics.loggedEvents.map(\.name)), \(Analytics.userIDs)")
+		check(Crashlytics.collectionEnabled == true && Crashlytics.recordedErrors.map(\.code) == [2],
+		      "ST r7: on must bring Crashlytics back — \(Crashlytics.recordedErrors.map(\.code))")
+
+		StubStorage.events.queued = ["on_event"]
+		IntegrationKit.setStatisticsEnabled(false)
+		kit.analytics.logEvent("off_again")
+		check(Amplitude.trackedEvents.count == 1 && Analytics.loggedEvents.count == 1 && StubStorage.events.queued.isEmpty,
+		      "ST r8: off in a running app must stop events at once and erase the queue")
+		check(Analytics.resetDataCount == 1 && Crashlytics.collectionEnabled == false && Crashlytics.deleteUnsentCount == 2,
+		      "ST r8: off in a running app must reach Firebase — resets \(Analytics.resetDataCount), deleted \(Crashlytics.deleteUnsentCount)")
+		check(AmplitudeStatisticsPlugin().execute(event: BaseEvent()) == nil,
+		      "ST r9: an event already on the SDK's queue must be dropped before it is stored")
+
+		IntegrationKit.setStatisticsEnabled(true)
+		kit.analytics.logEvent("on_again")
+		check(Amplitude.initCount == 1 && Amplitude.trackedEvents.map(\.eventType) == ["on_event", "on_again"],
+		      "ST r10: on again must reuse the running Amplitude — \(Amplitude.initCount), \(Amplitude.trackedEvents.map(\.eventType))")
 	}
 
 	// MARK: - A normal launch

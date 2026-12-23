@@ -19,6 +19,7 @@ swiftc -o "$work/check" -I "$work" -L "$work" -lAdapty \
 	Checks/Cases/PremiumPendingCheck.swift \
 	Sources/IntegrationKit/Support/LogLevel.swift \
 	Sources/IntegrationKit/Support/DebugLog.swift \
+	Sources/IntegrationKit/Support/StatisticsSwitch.swift \
 	Sources/IntegrationKit/Support/ConfigurationIssues.swift \
 	Sources/IntegrationKit/Support/SingleResume.swift \
 	Sources/IntegrationKit/Support/WithTimeout.swift \

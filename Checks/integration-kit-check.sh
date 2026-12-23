@@ -61,6 +61,7 @@ swiftc -emit-module -emit-library -static \
 	-module-name AmplitudeSwift \
 	-emit-module-path "$work/AmplitudeSwift.swiftmodule" \
 	-o "$work/libAmplitudeSwift.a" \
+	Checks/Stubs/AmplitudeSwift/Storage.swift \
 	Checks/Stubs/AmplitudeSwift/Configuration.swift \
 	Checks/Stubs/AmplitudeSwift/BaseEvent.swift \
 	Checks/Stubs/AmplitudeSwift/EnrichmentPlugin.swift \
@@ -98,4 +99,6 @@ swiftc -o "$work/check" -I "$work" -L "$work" \
 # once — so a normal launch and a test run (FA-01 r3, TM-07 r10) are two processes of one binary.
 # `set -e` stops at the first non-zero exit; the second process only runs if the first was green.
 "$work/check"
-exec "$work/check" --tests-running
+"$work/check" --tests-running
+# The switch for statistics is given before the kit exists, which takes a launch of its own.
+exec "$work/check" --statistics-off

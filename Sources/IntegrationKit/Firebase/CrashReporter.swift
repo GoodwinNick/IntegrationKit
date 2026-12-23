@@ -58,7 +58,7 @@ struct CrashReporter: CrashReporting {
 	}
 
 	func recordNonFatal(_ tag: String, _ error: Error, _ info: [String: Any]) {
-		guard !Self.isNoise(error as NSError) else { return }
+		guard StatisticsSwitch.isEnabled, !Self.isNoise(error as NSError) else { return }
 
 		// CR-01 row 1. The worst failure mode for a tool whose only job is not to be silent: an app
 		// that forgot `FirebaseIntegration.configure()` hands every report to a Crashlytics that

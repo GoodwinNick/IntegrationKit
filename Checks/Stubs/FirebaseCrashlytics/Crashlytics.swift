@@ -47,6 +47,12 @@ public final class Crashlytics {
 		Crashlytics.collectionEnabled = enabled
 	}
 
+	public static private(set) var deleteUnsentCount = 0
+
+	public func deleteUnsentReports() {
+		Crashlytics.deleteUnsentCount += 1
+	}
+
 	public func setCustomValue(_ value: Any, forKey key: String) {
 		Crashlytics.customValues[key] = value
 	}

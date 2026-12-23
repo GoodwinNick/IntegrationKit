@@ -49,6 +49,7 @@ final class FirebaseAnalyticsMirror {
 	private static let maxUserIdLength = 256
 
 	private let lock = NSLock()
+	private var isTestsRunning = false
 	private var lastDeliveredInstanceId: String?
 
 	/// "Is Firebase up" is asked of the SDK on every call and never remembered: an app that brings
@@ -56,6 +57,7 @@ final class FirebaseAnalyticsMirror {
 	/// once — `ConfigurationIssues` drops a repeated text — because a call that fails on every
 	/// invocation must leave one line, not one per event.
 	private var isUp: Bool {
+		guard StatisticsSwitch.isEnabled else { return false }
 		guard FirebaseApp.app() != nil else {
 			ConfigurationIssues.shared.record(
 				"Firebase is not up — call FirebaseIntegration.configure() before IntegrationKit.configure, otherwise no event, user property or purchase reaches Firebase Analytics",
@@ -73,14 +75,23 @@ final class FirebaseAnalyticsMirror {
 	///
 	/// A test run with Firebase down is not a complaint: the app's test build is allowed to skip it.
 	func configure(isTestsRunning: Bool) {
+		self.isTestsRunning = isTestsRunning
 		guard FirebaseApp.app() != nil else {
 			if !isTestsRunning {
 				_ = isUp
 			}
 			return
 		}
-		Analytics.setAnalyticsCollectionEnabled(!isTestsRunning)
-		debugLog(tag: Self.tag, isTestsRunning ? "collection disabled — the app reported a test run" : "collection enabled")
+		Analytics.setAnalyticsCollectionEnabled(!isTestsRunning && StatisticsSwitch.isEnabled)
+		debugLog(tag: Self.tag, isTestsRunning ? "collection disabled — the app reported a test run" : "collection \(StatisticsSwitch.isEnabled ? "enabled" : "disabled — statistics are off")")
+	}
+
+	/// Follows `StatisticsSwitch` in a running app. Off also erases what Firebase has kept to send, and with it
+	/// its instance id; a new one reaches Adapty as any changed id does.
+	func statisticsDidChange() {
+		guard FirebaseApp.app() != nil, !isTestsRunning else { return }
+		Analytics.setAnalyticsCollectionEnabled(StatisticsSwitch.isEnabled)
+		if !StatisticsSwitch.isEnabled { Analytics.resetAnalyticsData() }
 	}
 
 	func logEvent(_ event: String, properties: [String: Any]?) {

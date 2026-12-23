@@ -17,6 +17,7 @@ swiftc -emit-module -emit-library -static \
 	-module-name AmplitudeSwift \
 	-emit-module-path "$work/AmplitudeSwift.swiftmodule" \
 	-o "$work/libAmplitudeSwift.a" \
+	Checks/Stubs/AmplitudeSwift/Storage.swift \
 	Checks/Stubs/AmplitudeSwift/Configuration.swift \
 	Checks/Stubs/AmplitudeSwift/BaseEvent.swift \
 	Checks/Stubs/AmplitudeSwift/EnrichmentPlugin.swift \
@@ -39,9 +40,11 @@ swiftc -o "$work/check" -I "$work" -L "$work" -lAmplitudeSwift -lFirebaseCore -l
 	Checks/Cases/AmplitudeAnalyticsCheck.swift \
 	Sources/IntegrationKit/Support/LogLevel.swift \
 	Sources/IntegrationKit/Support/DebugLog.swift \
+	Sources/IntegrationKit/Support/StatisticsSwitch.swift \
 	Sources/IntegrationKit/Support/ConfigurationIssues.swift \
 	Sources/IntegrationKit/Firebase/FirebaseAnalyticsMirror.swift \
 	Sources/IntegrationKit/Amplitude/AnalyticsTracking.swift \
 	Sources/IntegrationKit/Amplitude/AmplitudeAnalytics.swift \
+	Sources/IntegrationKit/Amplitude/AmplitudeStatisticsPlugin.swift \
 	Sources/IntegrationKit/Amplitude/AmplitudeIDFAPlugin.swift
 exec "$work/check"

@@ -29,6 +29,7 @@ swiftc -D DEBUG -o "$work/check" -I "$work" -L "$work" -lFirebaseCore -lFirebase
 	Sources/IntegrationKit/Firebase/CrashReporting.swift \
 	Sources/IntegrationKit/Firebase/CrashReporter.swift \
 	Sources/IntegrationKit/Firebase/FirebaseIntegration.swift \
+	Sources/IntegrationKit/Support/StatisticsSwitch.swift \
 	Sources/IntegrationKit/Support/ConfigurationIssues.swift \
 	Sources/IntegrationKit/Support/DebugLog.swift \
 	Sources/IntegrationKit/Support/LogLevel.swift

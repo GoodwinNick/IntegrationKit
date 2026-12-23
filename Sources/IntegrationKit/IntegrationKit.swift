@@ -410,6 +410,24 @@ public struct IntegrationKit {
 		return kit
 	}
 
+	/// Turns usage statistics and crash reports on or off: Amplitude, Firebase Analytics and Crashlytics.
+	/// Adapty, StoreKit, AppsFlyer and Remote Config are not touched — purchases work the same either way.
+	///
+	/// On by default: an app that never calls this behaves as before. The package does not store the answer,
+	/// so an app with such a setting says it on every launch, before `FirebaseIntegration.configure(isDebug:)`,
+	/// and again whenever the user changes it; it takes effect at once.
+	///
+	/// Off: no event, user property or report is taken, and those still waiting on the device are erased, a
+	/// crash of an earlier run among them. Amplitude is not started at all in a launch that begins with
+	/// statistics off. On again: events go from that moment; nothing from the time in between does.
+	public static func setStatisticsEnabled(_ isEnabled: Bool) {
+		guard StatisticsSwitch.isEnabled != isEnabled else { return }
+		debugLog("statistics turned \(isEnabled ? "on" : "off")")
+		StatisticsSwitch.isEnabled = isEnabled
+		FirebaseIntegration.applyStatistics()
+		(built?.analytics as? AmplitudeAnalytics)?.statisticsDidChange()
+	}
+
 	#if canImport(UIKit)
 		/// Makes the next launch look like a first install to AppsFlyer — debug builds only.
 		///

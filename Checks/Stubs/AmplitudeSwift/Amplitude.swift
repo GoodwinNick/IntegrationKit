@@ -44,7 +44,11 @@ public final class Amplitude {
 		deviceId = "stub-device-id"
 	}
 
+	public let configuration: Configuration
+	private var plugins: [EnrichmentPlugin] = []
+
 	public init(configuration: Configuration) {
+		self.configuration = configuration
 		Amplitude.initCount += 1
 	}
 
@@ -57,6 +61,7 @@ public final class Amplitude {
 	}
 
 	public func track(eventType: String, eventProperties: [String: Any]? = nil) {
+		guard !configuration.optOut else { return }
 		if Amplitude.trackedEvents.isEmpty {
 			Amplitude.userIdAtFirstTrack = Amplitude.lastUserId
 		}
@@ -71,10 +76,13 @@ public final class Amplitude {
 	}
 
 	public func identify(userProperties: [String: Any]) {
+		guard !configuration.optOut else { return }
 		Amplitude.identifyCalls.append(userProperties)
 	}
 
 	public func add(plugin: EnrichmentPlugin) {
-		Amplitude.addedPluginCount += 1
+		plugins.append(plugin)
+		// The rows that read it are about the IDFA plugin; the package adds another one of its own.
+		if String(describing: type(of: plugin)) == "AmplitudeIDFAPlugin" { Amplitude.addedPluginCount += 1 }
 	}
 }
